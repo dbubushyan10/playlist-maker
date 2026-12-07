@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -178,7 +180,20 @@ private fun PlaylistHost(model: MusicViewModel) {
         }
     }
 
-    MaterialTheme(colorScheme = if (model.dark) darkColorScheme() else lightColorScheme()) {
+    val colors = if (model.dark) {
+        darkColorScheme(
+            primary = Color(0xFFA8BDFF),
+            background = Color(0xFF1A1B22),
+            surface = Color(0xFF1A1B22)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF3772E7),
+            background = Color.White,
+            surface = Color.White
+        )
+    }
+    MaterialTheme(colorScheme = colors) {
         BackHandler(page != "Главная") { back() }
         Scaffold(
             topBar = {
@@ -201,15 +216,14 @@ private fun PlaylistHost(model: MusicViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (page) {
-                    "Главная" -> listOf("Поиск", "Медиатека", "Настройки").forEach { name ->
-                        Button(onClick = { open(name) }, modifier = Modifier.fillMaxWidth()) { Text(name) }
+                    "Главная" -> {
+                        MenuRow("Поиск", "⌕") { open("Поиск") }
+                        MenuRow("Плейлисты", "♫") { open("Плейлисты") }
+                        MenuRow("Избранное", "♡") { open("Избранное") }
+                        MenuRow("Настройки", "⚙") { open("Настройки") }
                     }
                     "Поиск" -> SearchScreen(model, history, ::show)
                     "Настройки" -> Settings(model)
-                    "Медиатека" -> {
-                        Button(onClick = { open("Избранное") }) { Text(stringResource(R.string.favorites)) }
-                        Button(onClick = { open("Плейлисты") }) { Text(stringResource(R.string.playlists)) }
-                    }
                     "Избранное" -> TrackList(favorites, ::show) { model.favorite(it, true) }
                     "Плейлисты" -> LazyColumn {
                         items(playlists, key = { it.playlist.id }) { summary ->
@@ -232,7 +246,7 @@ private fun PlaylistHost(model: MusicViewModel) {
                     "Плейлист" -> model.selectedPlaylist?.let { playlist ->
                         val flow = remember(playlist.id) { model.tracks(playlist.id) }
                         val tracks by flow.collectAsState(initial = emptyList())
-                        Cover(playlist.cover, 112)
+                        Cover(playlist.cover, 220)
                         Text(playlist.name, style = MaterialTheme.typography.headlineSmall)
                         if (playlist.description.isNotBlank()) Text(playlist.description)
                         Text("Треков: ${tracks.size} · ${minutes(tracks.sumOf { it.duration })}")
@@ -251,6 +265,16 @@ private fun PlaylistHost(model: MusicViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun MenuRow(title: String, icon: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        leadingContent = { Text(icon, style = MaterialTheme.typography.titleLarge) },
+        trailingContent = { Text("›", style = MaterialTheme.typography.titleLarge) },
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    )
 }
 
 @Composable
@@ -405,7 +429,7 @@ private fun TrackDetails(
             delay(200)
         }
     }
-    Cover(track.cover, 144)
+    Cover(track.cover, 190)
     Text(track.title, style = MaterialTheme.typography.headlineSmall)
     Text(track.artist)
     Text("Альбом: ${track.album.ifBlank { "—" }}\nДлительность: ${minutes(track.duration)}\nГод: ${track.year}\nЖанр: ${track.genre}\nСтрана: ${track.country}")

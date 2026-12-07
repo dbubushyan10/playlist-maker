@@ -52,6 +52,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = application.getSharedPreferences("settings", 0)
     private val database = Room.databaseBuilder(application, MusicDatabase::class.java, "music.db").build()
     private val repository = MusicRepository(database)
+    private val tracksRepository: TracksRepository = TracksRepositoryImpl(ItunesClient())
     val playlists = repository.playlists
     val favorites = repository.favorites
     var query by mutableStateOf("")
@@ -84,7 +85,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             delay(400)
             try {
-                results = repository.search(text.trim())
+                results = tracksRepository.search(text.trim())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -143,6 +144,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 private fun PlaylistHost(model: MusicViewModel) {
     var pages by rememberSaveable { mutableStateOf(arrayListOf("Главная")) }
     val page = pages.last()
+    LaunchedEffect(page) {
+        if ((page == "Трек" && model.selectedTrack == null) ||
+            (page == "Плейлист" && model.selectedPlaylist == null)
+        ) {
+            pages = arrayListOf("Главная")
+        }
+    }
     val playlists by model.playlists.collectAsState(initial = emptyList())
     val favorites by model.favorites.collectAsState(initial = emptyList())
     val history by model.history.collectAsState(initial = emptyList())

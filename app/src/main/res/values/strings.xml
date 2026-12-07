@@ -1,0 +1,27 @@
+<resources>
+    <string name="label_1">Назад</string>
+    <string name="label_2">+</string>
+    <string name="label_3">Поиск</string>
+    <string name="label_4">⌕</string>
+    <string name="label_5">×</string>
+    <string name="label_6">Не удалось загрузить результаты</string>
+    <string name="label_7">Повторить</string>
+    <string name="label_8">История поиска</string>
+    <string name="label_9">Очистить историю</string>
+    <string name="label_10">Ничего не найдено</string>
+    <string name="label_11">Избранное</string>
+    <string name="label_12">Плейлисты</string>
+    <string name="label_13">Здесь пока нет треков</string>
+    <string name="label_14">♪</string>
+    <string name="label_15">Тёмная тема</string>
+    <string name="label_16">Поделиться приложением</string>
+    <string name="label_17">Написать разработчикам</string>
+    <string name="label_18">Пользовательское соглашение</string>
+    <string name="label_19">Выбрать обложку</string>
+    <string name="label_20">Название</string>
+    <string name="label_21">Описание</string>
+    <string name="label_22">Создать</string>
+    <string name="label_23">Добавить в плейлист</string>
+    <string name="label_24">Выбери плейлист</string>
+    <string name="label_25">Новый плейлист</string>
+</resources>

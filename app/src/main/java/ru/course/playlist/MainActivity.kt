@@ -48,6 +48,8 @@ class MainActivity : ComponentActivity() {
 
 private val Context.searchStore by preferencesDataStore(name = "search")
 
+enum class SearchState { Initial, Searching, Success, Fail }
+
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = application.getSharedPreferences("settings", 0)
     private val database = Room.databaseBuilder(application, MusicDatabase::class.java, "music.db").build()
@@ -64,9 +66,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val history = searchStore.data.map { preferences ->
         preferences[historyKey].orEmpty().lines().filter(String::isNotBlank)
     }
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf(false)
+    var searchState by mutableStateOf(SearchState.Initial)
         private set
     var message by mutableStateOf("")
     var dark by mutableStateOf(preferences.getBoolean("dark", false))
@@ -78,20 +78,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun search(text: String) {
         query = text
         searchJob?.cancel()
-        error = false
         results = emptyList()
-        loading = text.isNotBlank()
-        if (!loading) return
+        if (text.isBlank()) {
+            searchState = SearchState.Initial
+            return
+        }
+        searchState = SearchState.Searching
         searchJob = viewModelScope.launch {
             delay(400)
             try {
                 results = tracksRepository.search(text.trim())
+                searchState = SearchState.Success
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error = true
+                searchState = SearchState.Fail
             }
-            loading = false
         }
     }
 
@@ -183,14 +185,14 @@ private fun PlaylistHost(model: MusicViewModel) {
                 TopAppBar(
                     title = { Text(if (page == "Главная") "Playlist Maker" else page) },
                     navigationIcon = {
-                        if (page != "Главная") TextButton(onClick = { back() }) { Text(stringResource(R.string.label_1)) }
+                        if (page != "Главная") TextButton(onClick = { back() }) { Text(stringResource(R.string.back)) }
                     }
                 )
             },
             snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
                 if (page == "Плейлисты") FloatingActionButton(onClick = { open("Новый плейлист") }) {
-                    Text(stringResource(R.string.label_2))
+                    Text(stringResource(R.string.add))
                 }
             }
         ) { padding ->
@@ -202,41 +204,11 @@ private fun PlaylistHost(model: MusicViewModel) {
                     "Главная" -> listOf("Поиск", "Медиатека", "Настройки").forEach { name ->
                         Button(onClick = { open(name) }, modifier = Modifier.fillMaxWidth()) { Text(name) }
                     }
-                    "Поиск" -> {
-                        OutlinedTextField(
-                            value = model.query, onValueChange = model::search, singleLine = true,
-                            placeholder = { Text(stringResource(R.string.label_3)) }, modifier = Modifier.fillMaxWidth(),
-                            leadingIcon = { TextButton(onClick = { model.search(model.query) }) { Text(stringResource(R.string.label_4)) } },
-                            trailingIcon = {
-                                if (model.query.isNotEmpty()) TextButton(onClick = { model.search("") }) { Text(stringResource(R.string.label_5)) }
-                            }
-                        )
-                        when {
-                            model.loading -> CircularProgressIndicator()
-                            model.error -> {
-                                Text(stringResource(R.string.label_6))
-                                Button(onClick = { model.search(model.query) }) { Text(stringResource(R.string.label_7)) }
-                            }
-                            model.query.isBlank() -> {
-                                if (history.isNotEmpty()) {
-                                    Text(stringResource(R.string.label_8))
-                                    history.forEach { term ->
-                                        TextButton(onClick = { model.search(term) }) { Text(term) }
-                                    }
-                                    TextButton(onClick = model::clearHistory) { Text(stringResource(R.string.label_9)) }
-                                }
-                            }
-                            model.results.isEmpty() -> Text(stringResource(R.string.label_10))
-                            else -> TrackList(model.results, onClick = {
-                                model.rememberSearch()
-                                show(it)
-                            })
-                        }
-                    }
+                    "Поиск" -> SearchScreen(model, history, ::show)
                     "Настройки" -> Settings(model)
                     "Медиатека" -> {
-                        Button(onClick = { open("Избранное") }) { Text(stringResource(R.string.label_11)) }
-                        Button(onClick = { open("Плейлисты") }) { Text(stringResource(R.string.label_12)) }
+                        Button(onClick = { open("Избранное") }) { Text(stringResource(R.string.favorites)) }
+                        Button(onClick = { open("Плейлисты") }) { Text(stringResource(R.string.playlists)) }
                     }
                     "Избранное" -> TrackList(favorites, ::show) { model.favorite(it, true) }
                     "Плейлисты" -> LazyColumn {
@@ -281,10 +253,48 @@ private fun PlaylistHost(model: MusicViewModel) {
     }
 }
 
+@Composable
+private fun SearchScreen(model: MusicViewModel, history: List<String>, show: (Track) -> Unit) {
+    OutlinedTextField(
+        value = model.query, onValueChange = model::search, singleLine = true,
+        placeholder = { Text(stringResource(R.string.search)) }, modifier = Modifier.fillMaxWidth(),
+        leadingIcon = { TextButton(onClick = { model.search(model.query) }) { Text(stringResource(R.string.search_symbol)) } },
+        trailingIcon = {
+            if (model.query.isNotEmpty()) TextButton(onClick = { model.search("") }) { Text(stringResource(R.string.clear_symbol)) }
+        }
+    )
+    when (model.searchState) {
+        SearchState.Searching -> CircularProgressIndicator()
+        SearchState.Fail -> {
+            Text(stringResource(R.string.search_error))
+            Button(onClick = { model.search(model.query) }) { Text(stringResource(R.string.retry)) }
+        }
+        SearchState.Initial -> {
+            if (history.isNotEmpty()) {
+                Text(stringResource(R.string.search_history))
+                history.forEach { term ->
+                    TextButton(onClick = { model.search(term) }) { Text(term) }
+                }
+                TextButton(onClick = model::clearHistory) { Text(stringResource(R.string.clear_history)) }
+            }
+        }
+        SearchState.Success -> {
+            if (model.results.isEmpty()) {
+                Text(stringResource(R.string.no_results))
+            } else {
+                TrackList(model.results, onClick = {
+                    model.rememberSearch()
+                    show(it)
+                })
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackList(tracks: List<Track>, onClick: (Track) -> Unit, onLongClick: ((Track) -> Unit)? = null) {
-    if (tracks.isEmpty()) Text(stringResource(R.string.label_13))
+    if (tracks.isEmpty()) Text(stringResource(R.string.no_tracks))
     LazyColumn {
         items(tracks, key = { it.id }) { track ->
             ListItem(
@@ -304,7 +314,7 @@ private fun TrackList(tracks: List<Track>, onClick: (Track) -> Unit, onLongClick
 private fun Cover(url: String, size: Int = 48) {
     Surface(Modifier.size(size.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
         Box(contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.label_14))
+            Text(stringResource(R.string.cover_placeholder))
             if (url.isNotBlank()) {
                 AsyncImage(url, contentDescription = "Обложка", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
@@ -316,7 +326,7 @@ private fun Cover(url: String, size: Int = 48) {
 private fun Settings(model: MusicViewModel) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.label_15), Modifier.weight(1f))
+        Text(stringResource(R.string.dark_theme), Modifier.weight(1f))
         Switch(checked = model.dark, onCheckedChange = model::toggleTheme)
     }
     TextButton(onClick = {
@@ -325,14 +335,14 @@ private fun Settings(model: MusicViewModel) {
             putExtra(Intent.EXTRA_TEXT, "https://practicum.yandex.ru/android-developer/")
         }
         context.startActivity(Intent.createChooser(intent, null))
-    }) { Text(stringResource(R.string.label_16)) }
+    }) { Text(stringResource(R.string.share)) }
     TextButton(onClick = {
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:android@practicum.yandex.ru?subject=Playlist%20Maker&body=Здравствуйте!"))
         if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
-    }) { Text(stringResource(R.string.label_17)) }
+    }) { Text(stringResource(R.string.contact)) }
     TextButton(onClick = {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/legal/practicum_termsofuse/")))
-    }) { Text(stringResource(R.string.label_18)) }
+    }) { Text(stringResource(R.string.terms)) }
 }
 
 @Composable
@@ -348,11 +358,11 @@ private fun NewPlaylist(onSave: (String, String, String) -> Unit) {
         }
     }
     Cover(cover, 112)
-    TextButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.label_19)) }
-    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.label_20)) }, singleLine = true)
-    OutlinedTextField(description, { description = it }, label = { Text(stringResource(R.string.label_21)) })
+    TextButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.choose_cover)) }
+    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
+    OutlinedTextField(description, { description = it }, label = { Text(stringResource(R.string.description)) })
     Button(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), description.trim(), cover) }) {
-        Text(stringResource(R.string.label_22))
+        Text(stringResource(R.string.create))
     }
 }
 
@@ -407,10 +417,10 @@ private fun TrackDetails(
     TextButton(onClick = { onFavorite(favorite) }) {
         Text(if (favorite) "Убрать из избранного" else "В избранное")
     }
-    TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.label_23)) }
+    TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.add_to_playlist)) }
     if (choosing) ModalBottomSheet(onDismissRequest = { choosing = false }) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(stringResource(R.string.label_24), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.choose_playlist), style = MaterialTheme.typography.titleLarge)
             LazyColumn(Modifier.heightIn(max = 240.dp)) {
                 items(playlists, key = { it.playlist.id }) { summary ->
                     val playlist = summary.playlist
@@ -423,7 +433,7 @@ private fun TrackDetails(
             TextButton(onClick = {
                 choosing = false
                 onCreate()
-            }) { Text(stringResource(R.string.label_25)) }
+            }) { Text(stringResource(R.string.new_playlist)) }
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -41,14 +42,14 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaylistHost(model: SearchViewModel, dark: Boolean, changeTheme: (Boolean) -> Unit) {
-    var page by rememberSaveable { mutableStateOf("Playlist Maker") }
-    val home = page == "Playlist Maker"
-    BackHandler(!home) { page = "Playlist Maker" }
+    var page by rememberSaveable { mutableStateOf(R.string.app_name) }
+    val home = page == R.string.app_name
+    BackHandler(!home) { page = R.string.app_name }
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(page) },
+            title = { Text(stringResource(page)) },
             navigationIcon = {
-                if (!home) TextButton(onClick = { page = "Playlist Maker" }) { Text("Назад") }
+                if (!home) TextButton(onClick = { page = R.string.app_name }) { Text(stringResource(R.string.back)) }
             }
         )
     }) { padding ->
@@ -57,11 +58,11 @@ private fun PlaylistHost(model: SearchViewModel, dark: Boolean, changeTheme: (Bo
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (page) {
-                "Поиск" -> SearchScreen(model)
-                "Плейлисты" -> Text("Плейлистов пока нет")
-                "Настройки" -> SettingsScreen(dark, changeTheme)
-                else -> listOf("Поиск", "Плейлисты", "Настройки").forEach { title ->
-                    Button(onClick = { page = title }, modifier = Modifier.fillMaxWidth()) { Text(title) }
+                R.string.search -> SearchScreen(model)
+                R.string.playlists -> Text(stringResource(R.string.no_playlists))
+                R.string.settings -> SettingsScreen(dark, changeTheme)
+                else -> listOf(R.string.search, R.string.playlists, R.string.settings).forEach { title ->
+                    Button(onClick = { page = title }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(title)) }
                 }
             }
         }
@@ -85,28 +86,28 @@ private fun SearchScreen(model: SearchViewModel) {
         onValueChange = { query = it },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
-        placeholder = { Text("Поиск") },
-        leadingIcon = { TextButton(onClick = ::submit) { Text("⌕") } },
+        placeholder = { Text(stringResource(R.string.search)) },
+        leadingIcon = { TextButton(onClick = ::submit) { Text(stringResource(R.string.search_symbol)) } },
         trailingIcon = {
             if (query.isNotEmpty()) TextButton(onClick = {
                 query = ""
                 model.clear()
-            }) { Text("×") }
+            }) { Text(stringResource(R.string.clear_symbol)) }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { submit() })
     )
 
     when (val result = state) {
-        SearchState.Initial -> Text("Введите название трека или исполнителя")
+        SearchState.Initial -> Text(stringResource(R.string.search_hint))
         SearchState.Searching -> CircularProgressIndicator()
-        SearchState.Fail -> Text("Не удалось выполнить поиск")
+        SearchState.Fail -> Text(stringResource(R.string.search_error))
         is SearchState.Success -> {
-            if (result.tracks.isEmpty()) Text("Ничего не найдено")
+            if (result.tracks.isEmpty()) Text(stringResource(R.string.no_results))
             LazyColumn {
                 items(result.tracks) { track ->
                     TextButton(onClick = { selected = track }) {
-                        Text("${track.title} · ${track.artist} · ${track.duration}")
+                        Text(stringResource(R.string.track_result, track.title, track.artist, track.duration))
                     }
                 }
             }
@@ -116,8 +117,8 @@ private fun SearchScreen(model: SearchViewModel) {
         AlertDialog(
             onDismissRequest = { selected = null },
             title = { Text(track.title) },
-            text = { Text("${track.artist} · ${track.duration}") },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("Закрыть") } }
+            text = { Text(stringResource(R.string.track_details, track.artist, track.duration)) },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.close)) } }
         )
     }
 }
@@ -126,22 +127,25 @@ private fun SearchScreen(model: SearchViewModel) {
 private fun SettingsScreen(dark: Boolean, changeTheme: (Boolean) -> Unit) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Тёмная тема", Modifier.weight(1f))
+        Text(stringResource(R.string.dark_theme), Modifier.weight(1f))
         Switch(checked = dark, onCheckedChange = changeTheme)
     }
     TextButton(onClick = {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "https://practicum.yandex.ru/android-developer/")
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_url))
         }
         context.startActivity(Intent.createChooser(intent, null))
-    }) { Text("Поделиться приложением") }
+    }) { Text(stringResource(R.string.share)) }
     TextButton(onClick = {
-        val email = Uri.parse("mailto:android@practicum.yandex.ru?subject=Playlist%20Maker")
+        val address = context.getString(R.string.support_email)
+        val subject = Uri.encode(context.getString(R.string.support_subject))
+        val body = Uri.encode(context.getString(R.string.support_body))
+        val email = Uri.parse("mailto:$address?subject=$subject&body=$body")
         runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, email)) }
-    }) { Text("Написать разработчикам") }
+    }) { Text(stringResource(R.string.contact)) }
     TextButton(onClick = {
-        val url = Uri.parse("https://yandex.ru/legal/practicum_termsofuse/")
+        val url = Uri.parse(context.getString(R.string.terms_url))
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
-    }) { Text("Пользовательское соглашение") }
+    }) { Text(stringResource(R.string.terms)) }
 }

@@ -1,0 +1,25 @@
+<resources>
+    <string name="back">Назад</string>
+    <string name="search">Поиск</string>
+    <string name="playlists">Плейлисты</string>
+    <string name="settings">Настройки</string>
+    <string name="no_playlists">Плейлистов пока нет</string>
+    <string name="search_symbol">⌕</string>
+    <string name="clear_symbol">×</string>
+    <string name="search_hint">Введите название трека или исполнителя</string>
+    <string name="search_error">Не удалось выполнить поиск</string>
+    <string name="no_results">Ничего не найдено</string>
+    <string name="close">Закрыть</string>
+    <string name="dark_theme">Тёмная тема</string>
+    <string name="share">Поделиться приложением</string>
+    <string name="contact">Написать разработчикам</string>
+    <string name="terms">Пользовательское соглашение</string>
+    <string name="app_name">Playlist Maker</string>
+    <string name="track_result">%1$s · %2$s · %3$s</string>
+    <string name="track_details">%1$s · %2$s</string>
+    <string name="share_url">https://practicum.yandex.ru/android-developer/</string>
+    <string name="terms_url">https://yandex.ru/legal/practicum_termsofuse/</string>
+    <string name="support_email">android@practicum.yandex.ru</string>
+    <string name="support_subject">Playlist Maker</string>
+    <string name="support_body">Здравствуйте! У меня есть вопрос по приложению Playlist Maker.</string>
+</resources>

@@ -1,10 +1,13 @@
 package ru.course.playlist
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -13,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -21,13 +25,22 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { PlaylistHost(viewModel()) } }
+        val settings = getSharedPreferences("settings", MODE_PRIVATE)
+        setContent {
+            var dark by remember { mutableStateOf(settings.getBoolean("dark", false)) }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                PlaylistHost(viewModel(), dark) {
+                    dark = it
+                    settings.edit().putBoolean("dark", it).apply()
+                }
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaylistHost(model: SearchViewModel) {
+private fun PlaylistHost(model: SearchViewModel, dark: Boolean, changeTheme: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableStateOf("Playlist Maker") }
     val home = page == "Playlist Maker"
     BackHandler(!home) { page = "Playlist Maker" }
@@ -46,7 +59,7 @@ private fun PlaylistHost(model: SearchViewModel) {
             when (page) {
                 "Поиск" -> SearchScreen(model)
                 "Плейлисты" -> Text("Плейлистов пока нет")
-                "Настройки" -> Text("Настройки Playlist Maker")
+                "Настройки" -> SettingsScreen(dark, changeTheme)
                 else -> listOf("Поиск", "Плейлисты", "Настройки").forEach { title ->
                     Button(onClick = { page = title }, modifier = Modifier.fillMaxWidth()) { Text(title) }
                 }
@@ -107,4 +120,28 @@ private fun SearchScreen(model: SearchViewModel) {
             confirmButton = { TextButton(onClick = { selected = null }) { Text("Закрыть") } }
         )
     }
+}
+
+@Composable
+private fun SettingsScreen(dark: Boolean, changeTheme: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Тёмная тема", Modifier.weight(1f))
+        Switch(checked = dark, onCheckedChange = changeTheme)
+    }
+    TextButton(onClick = {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "https://practicum.yandex.ru/android-developer/")
+        }
+        context.startActivity(Intent.createChooser(intent, null))
+    }) { Text("Поделиться приложением") }
+    TextButton(onClick = {
+        val email = Uri.parse("mailto:android@practicum.yandex.ru?subject=Playlist%20Maker")
+        runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, email)) }
+    }) { Text("Написать разработчикам") }
+    TextButton(onClick = {
+        val url = Uri.parse("https://yandex.ru/legal/practicum_termsofuse/")
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+    }) { Text("Пользовательское соглашение") }
 }

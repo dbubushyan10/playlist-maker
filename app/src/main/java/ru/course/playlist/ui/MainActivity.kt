@@ -1,7 +1,5 @@
-package ru.course.playlist
+package ru.course.playlist.ui
 
-import android.app.Application
-import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -26,20 +24,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.room.Room
 import coil.compose.AsyncImage
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.map
+import ru.course.playlist.R
+import ru.course.playlist.domain.PlaylistSummary
+import ru.course.playlist.domain.Track
+import ru.course.playlist.domain.minutes
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,119 +41,36 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Context.searchStore by preferencesDataStore(name = "search")
-
-enum class SearchState { Initial, Searching, Success, Fail }
-
-class MusicViewModel(application: Application) : AndroidViewModel(application) {
-    private val preferences = application.getSharedPreferences("settings", 0)
-    private val database = Room.databaseBuilder(application, MusicDatabase::class.java, "music.db").build()
-    private val repository = MusicRepository(database)
-    private val tracksRepository: TracksRepository = TracksRepositoryImpl(ItunesClient())
-    val playlists = repository.playlists
-    val favorites = repository.favorites
-    var query by mutableStateOf("")
-        private set
-    var results by mutableStateOf(emptyList<Track>())
-        private set
-    private val searchStore = application.searchStore
-    private val historyKey = stringPreferencesKey("history")
-    val history = searchStore.data.map { preferences ->
-        preferences[historyKey].orEmpty().lines().filter(String::isNotBlank)
-    }
-    var searchState by mutableStateOf(SearchState.Initial)
-        private set
-    var message by mutableStateOf("")
-    var dark by mutableStateOf(preferences.getBoolean("dark", false))
-        private set
-    var selectedTrack by mutableStateOf<Track?>(null)
-    var selectedPlaylist by mutableStateOf<Playlist?>(null)
-    private var searchJob: Job? = null
-
-    fun search(text: String) {
-        query = text
-        searchJob?.cancel()
-        results = emptyList()
-        if (text.isBlank()) {
-            searchState = SearchState.Initial
-            return
-        }
-        searchState = SearchState.Searching
-        searchJob = viewModelScope.launch {
-            delay(400)
-            try {
-                results = tracksRepository.search(text.trim())
-                searchState = SearchState.Success
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                searchState = SearchState.Fail
-            }
-        }
-    }
-
-    fun rememberSearch() {
-        val term = query.trim()
-        if (term.isEmpty()) return
-        save {
-            searchStore.edit { preferences ->
-                val previous = preferences[historyKey].orEmpty().lines().filter(String::isNotBlank)
-                preferences[historyKey] = (listOf(term) + previous.filterNot { it == term })
-                    .take(10).joinToString("\n")
-            }
-        }
-    }
-
-    fun clearHistory() = save {
-        searchStore.edit { it.remove(historyKey) }
-    }
-
-    fun toggleTheme(enabled: Boolean) {
-        dark = enabled
-        preferences.edit().putBoolean("dark", dark).apply()
-    }
-
-    fun tracks(id: Long) = repository.tracks(id)
-    fun remove(playlistId: Long, trackId: Long) = save { repository.remove(playlistId, trackId) }
-    fun favorite(track: Track, isFavorite: Boolean) = save { repository.toggleFavorite(track, isFavorite) }
-    fun create(name: String, description: String, cover: String) = save {
-        repository.create(name, description, cover)
-    }
-    fun add(playlistId: Long, track: Track) = save {
-        message = if (repository.add(playlistId, track)) "Трек добавлен" else "Трек уже есть в плейлисте"
-    }
-
-    private fun save(action: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                action()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                message = "Не удалось сохранить изменения"
-            }
-        }
-    }
+private enum class Page(val title: Int) {
+    Home(R.string.app_name),
+    Search(R.string.search),
+    Playlists(R.string.playlists),
+    Favorites(R.string.favorites),
+    Settings(R.string.settings),
+    NewPlaylist(R.string.new_playlist),
+    Playlist(R.string.playlist),
+    Track(R.string.track)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistHost(model: MusicViewModel) {
-    var pages by rememberSaveable { mutableStateOf(arrayListOf("Главная")) }
+    var pages by rememberSaveable { mutableStateOf(arrayListOf(Page.Home)) }
     val page = pages.last()
     LaunchedEffect(page) {
-        if ((page == "Трек" && model.selectedTrack == null) ||
-            (page == "Плейлист" && model.selectedPlaylist == null)
+        if ((page == Page.Track && model.selectedTrack == null) ||
+            (page == Page.Playlist && model.selectedPlaylist == null)
         ) {
-            pages = arrayListOf("Главная")
+            pages = arrayListOf(Page.Home)
         }
     }
     val playlists by model.playlists.collectAsState(initial = emptyList())
     val favorites by model.favorites.collectAsState(initial = emptyList())
     val history by model.history.collectAsState(initial = emptyList())
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
-    fun open(next: String) {
+    fun open(next: Page) {
         pages = ArrayList(pages + next)
     }
 
@@ -170,13 +80,13 @@ private fun PlaylistHost(model: MusicViewModel) {
 
     fun show(track: Track) {
         model.selectedTrack = track
-        open("Трек")
+        open(Page.Track)
     }
 
     LaunchedEffect(model.message) {
-        if (model.message.isNotEmpty()) {
-            snackbar.showSnackbar(model.message)
-            model.message = ""
+        model.message?.let {
+            snackbar.showSnackbar(context.getString(it))
+            model.message = null
         }
     }
 
@@ -194,19 +104,19 @@ private fun PlaylistHost(model: MusicViewModel) {
         )
     }
     MaterialTheme(colorScheme = colors) {
-        BackHandler(page != "Главная") { back() }
+        BackHandler(page != Page.Home) { back() }
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(if (page == "Главная") "Playlist Maker" else page) },
+                    title = { Text(stringResource(page.title)) },
                     navigationIcon = {
-                        if (page != "Главная") TextButton(onClick = { back() }) { Text(stringResource(R.string.back)) }
+                        if (page != Page.Home) TextButton(onClick = { back() }) { Text(stringResource(R.string.back)) }
                     }
                 )
             },
             snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (page == "Плейлисты") FloatingActionButton(onClick = { open("Новый плейлист") }) {
+                if (page == Page.Playlists) FloatingActionButton(onClick = { open(Page.NewPlaylist) }) {
                     Text(stringResource(R.string.add))
                 }
             }
@@ -216,49 +126,49 @@ private fun PlaylistHost(model: MusicViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (page) {
-                    "Главная" -> {
-                        MenuRow("Поиск", "⌕") { open("Поиск") }
-                        MenuRow("Плейлисты", "♫") { open("Плейлисты") }
-                        MenuRow("Избранное", "♡") { open("Избранное") }
-                        MenuRow("Настройки", "⚙") { open("Настройки") }
+                    Page.Home -> {
+                        MenuRow(stringResource(R.string.search), stringResource(R.string.search_symbol)) { open(Page.Search) }
+                        MenuRow(stringResource(R.string.playlists), stringResource(R.string.playlists_symbol)) { open(Page.Playlists) }
+                        MenuRow(stringResource(R.string.favorites), stringResource(R.string.favorite_symbol)) { open(Page.Favorites) }
+                        MenuRow(stringResource(R.string.settings), stringResource(R.string.settings_symbol)) { open(Page.Settings) }
                     }
-                    "Поиск" -> SearchScreen(model, history, ::show)
-                    "Настройки" -> Settings(model)
-                    "Избранное" -> TrackList(favorites, ::show) { model.favorite(it, true) }
-                    "Плейлисты" -> LazyColumn {
+                    Page.Search -> SearchScreen(model, history, ::show)
+                    Page.Settings -> Settings(model)
+                    Page.Favorites -> TrackList(favorites, ::show) { model.favorite(it, true) }
+                    Page.Playlists -> LazyColumn {
                         items(playlists, key = { it.playlist.id }) { summary ->
                             val playlist = summary.playlist
                             ListItem(
                                 headlineContent = { Text(playlist.name) },
-                                supportingContent = { Text("Треков: ${summary.trackCount}") },
+                                supportingContent = { Text(stringResource(R.string.track_count, summary.trackCount)) },
                                 leadingContent = { Cover(playlist.cover) },
                                 modifier = Modifier.combinedClickable(onClick = {
                                     model.selectedPlaylist = playlist
-                                    open("Плейлист")
+                                    open(Page.Playlist)
                                 })
                             )
                         }
                     }
-                    "Новый плейлист" -> NewPlaylist { name, description, cover ->
+                    Page.NewPlaylist -> NewPlaylist { name, description, cover ->
                         model.create(name, description, cover)
                         back()
                     }
-                    "Плейлист" -> model.selectedPlaylist?.let { playlist ->
+                    Page.Playlist -> model.selectedPlaylist?.let { playlist ->
                         val flow = remember(playlist.id) { model.tracks(playlist.id) }
                         val tracks by flow.collectAsState(initial = emptyList())
                         Cover(playlist.cover, 220)
                         Text(playlist.name, style = MaterialTheme.typography.headlineSmall)
                         if (playlist.description.isNotBlank()) Text(playlist.description)
-                        Text("Треков: ${tracks.size} · ${minutes(tracks.sumOf { it.duration })}")
+                        Text(stringResource(R.string.playlist_duration, tracks.size, minutes(tracks.sumOf { it.duration })))
                         TrackList(tracks, ::show) { track -> model.remove(playlist.id, track.id) }
                     }
-                    "Трек" -> model.selectedTrack?.let { track ->
+                    Page.Track -> model.selectedTrack?.let { track ->
                         TrackDetails(
                             track = track, playlists = playlists,
                             favorite = favorites.any { it.id == track.id },
                             onFavorite = { model.favorite(track, it) },
                             onAdd = { model.add(it, track) },
-                            onCreate = { open("Новый плейлист") }
+                            onCreate = { open(Page.NewPlaylist) }
                         )
                     }
                 }
@@ -272,7 +182,7 @@ private fun MenuRow(title: String, icon: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         leadingContent = { Text(icon, style = MaterialTheme.typography.titleLarge) },
-        trailingContent = { Text("›", style = MaterialTheme.typography.titleLarge) },
+        trailingContent = { Text(stringResource(R.string.forward_symbol), style = MaterialTheme.typography.titleLarge) },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     )
 }
@@ -323,7 +233,7 @@ private fun TrackList(tracks: List<Track>, onClick: (Track) -> Unit, onLongClick
         items(tracks, key = { it.id }) { track ->
             ListItem(
                 headlineContent = { Text(track.title) },
-                supportingContent = { Text("${track.artist} · ${minutes(track.duration)}") },
+                supportingContent = { Text(stringResource(R.string.track_subtitle, track.artist, track.durationLabel)) },
                 leadingContent = { Cover(track.cover) },
                 modifier = Modifier.combinedClickable(
                     onClick = { onClick(track) },
@@ -340,7 +250,7 @@ private fun Cover(url: String, size: Int = 48) {
         Box(contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.cover_placeholder))
             if (url.isNotBlank()) {
-                AsyncImage(url, contentDescription = "Обложка", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(url, contentDescription = stringResource(R.string.cover), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
     }
@@ -349,6 +259,11 @@ private fun Cover(url: String, size: Int = 48) {
 @Composable
 private fun Settings(model: MusicViewModel) {
     val context = LocalContext.current
+    val shareText = stringResource(R.string.share_text)
+    val email = stringResource(R.string.support_email)
+    val subject = stringResource(R.string.support_subject)
+    val body = stringResource(R.string.support_body)
+    val terms = stringResource(R.string.terms_url)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.dark_theme), Modifier.weight(1f))
         Switch(checked = model.dark, onCheckedChange = model::toggleTheme)
@@ -356,16 +271,20 @@ private fun Settings(model: MusicViewModel) {
     TextButton(onClick = {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "https://practicum.yandex.ru/android-developer/")
+            putExtra(Intent.EXTRA_TEXT, shareText)
         }
         context.startActivity(Intent.createChooser(intent, null))
     }) { Text(stringResource(R.string.share)) }
     TextButton(onClick = {
-        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:android@practicum.yandex.ru?subject=Playlist%20Maker&body=Здравствуйте!"))
-        if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
+        val address = Uri.parse("mailto:$email?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
+        try {
+            context.startActivity(Intent(Intent.ACTION_SENDTO, address))
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, R.string.no_email_app, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }) { Text(stringResource(R.string.contact)) }
     TextButton(onClick = {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/legal/practicum_termsofuse/")))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(terms)))
     }) { Text(stringResource(R.string.terms)) }
 }
 
@@ -432,14 +351,22 @@ private fun TrackDetails(
     Cover(track.cover, 190)
     Text(track.title, style = MaterialTheme.typography.headlineSmall)
     Text(track.artist)
-    Text("Альбом: ${track.album.ifBlank { "—" }}\nДлительность: ${minutes(track.duration)}\nГод: ${track.year}\nЖанр: ${track.genre}\nСтрана: ${track.country}")
+    Text(
+        stringResource(
+            R.string.track_metadata, track.album.ifBlank { stringResource(R.string.unknown) },
+            track.durationLabel, track.year, track.genre, track.country
+        )
+    )
     Button(enabled = ready, onClick = {
         if (playing) player.pause() else player.start()
         playing = !playing
-    }) { Text(if (playing) "Пауза" else "Воспроизвести") }
-    Text(if (failed || track.preview.isBlank()) "Фрагмент недоступен" else minutes(elapsed))
-    TextButton(onClick = { onFavorite(favorite) }) {
-        Text(if (favorite) "Убрать из избранного" else "В избранное")
+    }) { Text(stringResource(if (playing) R.string.pause else R.string.play)) }
+    Text(if (failed || track.preview.isBlank()) stringResource(R.string.preview_unavailable) else minutes(elapsed))
+    IconButton(onClick = { onFavorite(favorite) }) {
+        Icon(
+            painterResource(if (favorite) R.drawable.favorite_filled else R.drawable.favorite_outline),
+            contentDescription = stringResource(if (favorite) R.string.remove_favorite else R.string.add_favorite)
+        )
     }
     TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.add_to_playlist)) }
     if (choosing) ModalBottomSheet(onDismissRequest = { choosing = false }) {
@@ -460,9 +387,4 @@ private fun TrackDetails(
             }) { Text(stringResource(R.string.new_playlist)) }
         }
     }
-}
-
-private fun minutes(milliseconds: Int): String {
-    val seconds = milliseconds / 1000
-    return "%02d:%02d".format(seconds / 60, seconds % 60)
 }

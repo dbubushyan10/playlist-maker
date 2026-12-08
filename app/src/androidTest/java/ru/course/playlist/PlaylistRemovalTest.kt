@@ -8,6 +8,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.course.playlist.data.MusicDatabase
+import ru.course.playlist.data.MusicRepository
+import ru.course.playlist.domain.Track
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -24,7 +27,7 @@ class PlaylistRemovalTest {
             repository.create("Второй", "", "")
             val first = repository.playlists.first().first { it.playlist.name == "Первый" }.playlist
             val second = repository.playlists.first().first { it.playlist.name == "Второй" }.playlist
-            val track = Track(10, "Song", "Artist", "", 120000, "", "", "", "", "")
+            val track = Track(10, "Song", "Artist", "", 120000, "", "", "", "", "", "02:00")
             repository.add(first.id, track)
             repository.add(second.id, track)
             repository.toggleFavorite(track, isFavorite = false)
@@ -33,8 +36,8 @@ class PlaylistRemovalTest {
             repository.remove(first.id, track.id)
 
             assertTrue(repository.tracks(first.id).first().isEmpty())
-            assertEquals(listOf(track), repository.tracks(second.id).first())
-            assertEquals(listOf(track), repository.favorites.first())
+            assertEquals(listOf(track.copy(favorite = true)), repository.tracks(second.id).first())
+            assertEquals(listOf(track.copy(favorite = true)), repository.favorites.first())
             assertEquals(0, repository.playlists.first().first { it.playlist.id == first.id }.trackCount)
         } finally {
             database.close()
